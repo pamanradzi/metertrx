@@ -426,3 +426,91 @@ if(photoZipFile){
     finally{photoZipPreviewBtn.disabled=false;}
   };
 }
+// Add Gambar - MeterTRX
+const originalShowMeter = window.showMeter;
+
+window.showMeter = async function(id) {
+  originalShowMeter(id);
+
+  const meter = data.find(m => m.id === id);
+  if (!meter) return;
+
+  const panel = detail.querySelector('.detail');
+  if (!panel) return;
+
+  await refreshAuth();
+  if (!isAdmin || !currentUser || !panel.isConnected) return;
+
+  const btn = document.createElement('button');
+  btn.textContent = '+ Add Gambar';
+  btn.className = 'map';
+  btn.style.cssText =
+    'margin-top:10px;background:#2563eb;color:white;';
+
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/jpeg,image/png,image/webp';
+  input.multiple = true;
+  input.hidden = true;
+
+  panel.append(btn, input);
+
+  btn.onclick = () => input.click();
+
+  input.onchange = async () => {
+    const files = [...input.files];
+    if (!files.length) return;
+
+    btn.disabled = true;
+    btn.textContent = 'Uploading...';
+
+    try {
+      await refreshAuth();
+      if (!isAdmin || !currentUser)
+        throw new Error('Login sebagai admin.');
+
+      if (files.some(f =>
+        !['image/jpeg','image/png','image/webp'].includes(f.type)
+        || f.size > 10485760))
+        throw new Error('Gunakan JPG, PNG atau WEBP, maksimum 10 MB.');
+
+      const urls = await uploadFiles(meter.meterNo, files);
+
+      const {data: latest, error: readError} = await sb
+        .from('meters')
+        .select('photos,updated_at')
+        .eq('id', id)
+        .single();
+
+      if (readError) throw readError;
+
+      const {data: updated, error} = await sb
+        .from('meters')
+        .update({
+          photos: [...new Set([...(latest.photos || []), ...urls])]
+        })
+        .eq('id', id)
+        .eq('updated_at', latest.updated_at)
+        .select('id')
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!updated) throw new Error('Rekod berubah. Cuba semula.');
+
+      await loadMeters();
+      alert('Gambar berjaya ditambah!');
+
+      if (dlg.open && panel.isConnected) {
+        dlg.close();
+        window.showMeter(id);
+      }
+
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '+ Add Gambar';
+      input.value = '';
+    }
+  };
+};
