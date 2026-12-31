@@ -514,3 +514,116 @@ window.showMeter = async function(id) {
     }
   };
 };
+// Delete Gambar - MeterTRX
+const viewWithAddPhoto = window.showMeter;
+
+window.showMeter = async function(id) {
+  await viewWithAddPhoto(id);
+
+  if (!isAdmin || !currentUser) return;
+
+  const meter = data.find(m => m.id === id);
+  const panel = detail.querySelector('.detail');
+
+  if (!meter || !meter.photos.length || !panel) return;
+
+  const images = panel.querySelectorAll('.gallery img');
+
+  images.forEach((img, index) => {
+    const photo = meter.photos[index];
+    if (!photo) return;
+
+    const wrap = document.createElement('div');
+    img.before(wrap);
+    wrap.appendChild(img);
+
+    const btn = document.createElement('button');
+    btn.className = 'map';
+    btn.textContent = '🗑 Delete Gambar';
+    btn.style.cssText =
+      'background:#dc2626;color:white;margin-top:6px;';
+
+    wrap.appendChild(btn);
+
+    btn.onclick = async () => {
+      if (!confirm('Padam gambar ini secara kekal?')) return;
+
+      btn.disabled = true;
+      btn.textContent = 'Deleting...';
+
+      try {
+        await refreshAuth();
+        if (!isAdmin || !currentUser)
+          throw new Error('Sila login sebagai admin.');
+
+        const {data: row, error: readError} = await sb
+          .from('meters')
+          .select('photos,updated_at')
+          .eq('id', id)
+          .single();
+
+        if (readError) throw readError;
+
+        const remaining = row.photos.filter(p => p !== photo);
+
+        const {data: updated, error} = await sb
+          .from('meters')
+          .update({photos: remaining})
+          .eq('id', id)
+          .eq('updated_at', row.updated_at)
+          .select('id')
+          .maybeSingle();
+
+        if (error) throw error;
+        if (!updated) throw new Error('Rekod berubah. Cuba semula.');
+
+        let msg = 'Gambar berjaya dibuang daripada meter.';
+
+        try {
+          const {data: refs, error: refError} = await sb
+            .from('meters')
+            .select('id')
+            .contains('photos', [photo])
+            .limit(1);
+
+          if (refError) throw refError;
+
+          const url = new URL(photo);
+          const prefix = '/storage/v1/object/public/' + cfg.bucket + '/';
+
+          if (!refs.length &&
+              url.origin === new URL(cfg.supabaseUrl).origin &&
+              url.pathname.startsWith(prefix)) {
+
+            const path = decodeURIComponent(
+              url.pathname.slice(prefix.length)
+            );
+
+            const {data: removed, error: storageError} = await sb
+              .storage.from(cfg.bucket)
+              .remove([path]);
+
+            if (storageError || !removed?.length)
+              throw new Error('Storage belum dipadam.');
+          }
+        } catch (storageErr) {
+          msg += ' Tetapi fail storage belum dapat dipadam.';
+        }
+
+        await loadMeters();
+        alert(msg);
+
+        if (dlg.open && panel.isConnected) {
+          dlg.close();
+          window.showMeter(id);
+        }
+
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🗑 Delete Gambar';
+      }
+    };
+  });
+};
